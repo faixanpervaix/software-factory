@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Applies the paved-road settings to a repo that uses the factory:
+#   - Dependabot alerts and the dependency graph (needed by dependency review)
 #   - GitHub Environments dev, staging, prod (prod needs approval: Gate 3)
 #   - A ruleset on the default branch (PR review + required checks: Gate 2)
 #
@@ -31,6 +32,11 @@ echo "Required approvals on main: $approvals"
 echo
 
 reviewer_id="$(gh api "users/$reviewer" --jq .id)"
+
+# Dependency review needs the dependency graph; enabling Dependabot alerts turns it on.
+echo "Enabling Dependabot alerts and the dependency graph"
+gh api -X PUT "repos/$repo/vulnerability-alerts" --silent ||
+  echo "  Could not enable them (needs GitHub Advanced Security on private repos)" >&2
 
 # dev and staging: open to any branch that the pipeline deploys from.
 for env in dev staging; do
