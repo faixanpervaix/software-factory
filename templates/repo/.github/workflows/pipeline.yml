@@ -6,7 +6,7 @@
 # To adapt it:
 #   1. Set `language` (and codeql-languages) for your stack.
 #   2. Pick your cloud: swap deploy-azure.yml for deploy-gcp.yml or deploy-aws.yml.
-#   3. Replace each deploy-command with your real deploy.
+#   3. Replace each deploy-command with your real deploy, and remove skip-cloud-login.
 #   4. Pin to a release tag (e.g. @v1) instead of @main once the factory has one.
 name: pipeline
 
@@ -51,6 +51,7 @@ jobs:
     with:
       environment: dev
       deploy-command: echo "Replace with your deploy command for $DEPLOY_ENVIRONMENT"
+      skip-cloud-login: true # remove once deploy-command is real and OIDC is set up
 
   deploy-staging:
     name: Staging
@@ -62,6 +63,7 @@ jobs:
     with:
       environment: staging
       deploy-command: echo "Replace with your deploy command for $DEPLOY_ENVIRONMENT"
+      skip-cloud-login: true # remove once deploy-command is real and OIDC is set up
 
   deploy-prod:
     name: Prod
@@ -73,3 +75,4 @@ jobs:
     with:
       environment: prod # Gate 3: this environment has required reviewers
       deploy-command: echo "Replace with your deploy command for $DEPLOY_ENVIRONMENT"
+      skip-cloud-login: true # remove once deploy-command is real and OIDC is set up
