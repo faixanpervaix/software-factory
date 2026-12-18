@@ -1,0 +1,75 @@
+# The paved-road pipeline for a repo that uses the software factory.
+#
+#   PR:        CI + security checks           -> Gate 2: human reviews and merges
+#   main push: CI + security -> dev -> staging -> prod (Gate 3: prod needs approval)
+#
+# To adapt it:
+#   1. Set `language` (and codeql-languages) for your stack.
+#   2. Pick your cloud: swap deploy-azure.yml for deploy-gcp.yml or deploy-aws.yml.
+#   3. Replace each deploy-command with your real deploy.
+#   4. Pin to a release tag (e.g. @v1) instead of @main once the factory has one.
+name: pipeline
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    uses: faixanpervaix/software-factory/.github/workflows/ci.yml@main
+    with:
+      language: node # node | python | java-maven | java-gradle | dotnet | custom
+
+  security:
+    name: Security
+    uses: faixanpervaix/software-factory/.github/workflows/security.yml@main
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+      pull-requests: read
+    with:
+      # On a private repo without GitHub Advanced Security, set
+      # codeql-languages: "" and enable-dependency-review: false.
+      codeql-languages: '["javascript-typescript"]'
+      enable-dependency-review: true
+
+  deploy-dev:
+    name: Dev
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [ci, security]
+    uses: faixanpervaix/software-factory/.github/workflows/deploy-azure.yml@main
+    permissions:
+      id-token: write
+      contents: read
+    with:
+      environment: dev
+      deploy-command: echo "Replace with your deploy command for $DEPLOY_ENVIRONMENT"
+
+  deploy-staging:
+    name: Staging
+    needs: deploy-dev
+    uses: faixanpervaix/software-factory/.github/workflows/deploy-azure.yml@main
+    permissions:
+      id-token: write
+      contents: read
+    with:
+      environment: staging
+      deploy-command: echo "Replace with your deploy command for $DEPLOY_ENVIRONMENT"
+
+  deploy-prod:
+    name: Prod
+    needs: deploy-staging
+    uses: faixanpervaix/software-factory/.github/workflows/deploy-azure.yml@main
+    permissions:
+      id-token: write
+      contents: read
+    with:
+      environment: prod # Gate 3: this environment has required reviewers
+      deploy-command: echo "Replace with your deploy command for $DEPLOY_ENVIRONMENT"

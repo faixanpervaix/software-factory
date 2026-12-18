@@ -1,0 +1,110 @@
+# Reusable security workflow: secret scanning, dependency review and CodeQL.
+#
+# Call it from a consuming repo. The calling job must grant the permissions
+# below, because a called workflow can never have more than its caller:
+#   jobs:
+#     security:
+#       uses: faixanpervaix/software-factory/.github/workflows/security.yml@main
+#       permissions:
+#         contents: read
+#         security-events: write
+#         actions: read
+#         pull-requests: read
+#       with:
+#         codeql-languages: '["javascript-typescript"]'
+#
+# Note: on PRIVATE repos, CodeQL and dependency review need GitHub Advanced
+# Security (or a public repo). Turn them off with the inputs if you don't have it.
+name: security (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      enable-secret-scan:
+        description: "Scan git history for committed secrets (gitleaks)"
+        type: boolean
+        default: true
+      enable-dependency-review:
+        description: "Block PRs that add vulnerable dependencies (pull requests only)"
+        type: boolean
+        default: true
+      dependency-review-fail-on:
+        description: "Lowest severity that fails dependency review: low | moderate | high | critical"
+        type: string
+        default: high
+      codeql-languages:
+        description: 'JSON array of CodeQL languages, e.g. ["python","javascript-typescript"]. Empty skips CodeQL.'
+        type: string
+        default: ""
+      codeql-build-mode:
+        description: "none (no build needed) or autobuild. Use autobuild for go, c-cpp and swift."
+        type: string
+        default: none
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    name: Secret scan
+    if: inputs.enable-secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.21.2
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP" gitleaks
+
+      - name: Run gitleaks
+        run: |
+          "$RUNNER_TEMP/gitleaks" git . --redact --verbose --exit-code 1
+
+  dependency-review:
+    name: Dependency review
+    if: inputs.enable-dependency-review && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: ${{ inputs.dependency-review-fail-on }}
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    if: inputs.codeql-languages != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(inputs.codeql-languages || '["none"]') }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ inputs.codeql-build-mode }}
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:${{ matrix.language }}

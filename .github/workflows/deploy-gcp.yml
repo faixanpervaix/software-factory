@@ -1,0 +1,83 @@
+# Reusable deploy workflow for Google Cloud, using Workload Identity
+# Federation (OIDC, no stored keys).
+#
+# Set these as variables on each GitHub Environment (dev, staging, prod)
+# in the consuming repo. See docs/cloud-oidc.md.
+#   GCP_WORKLOAD_IDENTITY_PROVIDER  e.g. projects/123456/locations/global/workloadIdentityPools/github/providers/github
+#   GCP_SERVICE_ACCOUNT             e.g. deployer@my-project.iam.gserviceaccount.com
+#   GCP_PROJECT_ID
+#
+#   jobs:
+#     deploy-dev:
+#       uses: faixanpervaix/software-factory/.github/workflows/deploy-gcp.yml@main
+#       permissions:
+#         id-token: write
+#         contents: read
+#       with:
+#         environment: dev
+#         deploy-command: gcloud run deploy my-service --source . --region us-central1
+name: deploy-gcp (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "GitHub Environment to deploy to: dev | staging | prod"
+        type: string
+        required: true
+      deploy-command:
+        description: "Shell command that performs the deploy, run after GCP auth"
+        type: string
+        required: true
+      artifact-name:
+        description: "Optional build artifact to download before deploying"
+        type: string
+        default: ""
+      working-directory:
+        description: "Directory to run the deploy command in"
+        type: string
+        default: "."
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ github.repository }}-${{ inputs.environment }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Download build artifact
+        if: inputs.artifact-name != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ inputs.working-directory }}
+
+      - name: Authenticate to Google Cloud (OIDC)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy
+        env:
+          CMD: ${{ inputs.deploy-command }}
+          DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+        run: eval "$CMD"

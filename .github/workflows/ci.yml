@@ -1,0 +1,161 @@
+# Reusable CI workflow: install, lint, test and build for a mixed-stack repo.
+#
+# Call it from a consuming repo:
+#   jobs:
+#     ci:
+#       uses: faixanpervaix/software-factory/.github/workflows/ci.yml@main
+#       with:
+#         language: node
+#
+# Each command has a sensible default per language. Override any of them with
+# the *-command inputs, or set language: custom and supply your own.
+name: ci (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      language:
+        description: "node | python | java-maven | java-gradle | dotnet | custom"
+        type: string
+        required: true
+      language-version:
+        description: "Runtime version. Defaults: node 22, python 3.12, java 21, dotnet 8.0.x"
+        type: string
+        default: ""
+      working-directory:
+        description: "Directory to run commands in"
+        type: string
+        default: "."
+      install-command:
+        description: "Overrides the default install command"
+        type: string
+        default: ""
+      lint-command:
+        description: "Overrides the default lint command"
+        type: string
+        default: ""
+      test-command:
+        description: "Overrides the default test command"
+        type: string
+        default: ""
+      build-command:
+        description: "Overrides the default build command"
+        type: string
+        default: ""
+      runs-on:
+        description: "Runner label"
+        type: string
+        default: ubuntu-latest
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        if: inputs.language == 'node'
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.language-version || '22' }}
+
+      - name: Set up Python
+        if: inputs.language == 'python'
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.language-version || '3.12' }}
+
+      - name: Set up Java
+        if: startsWith(inputs.language, 'java-')
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.language-version || '21' }}
+          cache: ${{ inputs.language == 'java-maven' && 'maven' || 'gradle' }}
+
+      - name: Set up .NET
+        if: inputs.language == 'dotnet'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ inputs.language-version || '8.0.x' }}
+
+      - name: Resolve commands
+        id: cmd
+        env:
+          LANGUAGE: ${{ inputs.language }}
+          IN_INSTALL: ${{ inputs.install-command }}
+          IN_LINT: ${{ inputs.lint-command }}
+          IN_TEST: ${{ inputs.test-command }}
+          IN_BUILD: ${{ inputs.build-command }}
+        run: |
+          d_install=""; d_lint=""; d_test=""; d_build=""
+          case "$LANGUAGE" in
+            node)
+              d_install="npm ci"
+              d_lint="npm run lint --if-present"
+              d_test="npm test --if-present"
+              d_build="npm run build --if-present"
+              ;;
+            python)
+              d_install="python -m pip install --upgrade pip && if [ -f requirements.txt ]; then pip install -r requirements.txt; fi && if [ -f requirements-dev.txt ]; then pip install -r requirements-dev.txt; fi"
+              d_lint="pip install ruff && ruff check ."
+              d_test="if [ -d tests ]; then pip install pytest && pytest; else echo 'No tests/ directory, skipping'; fi"
+              ;;
+            java-maven)
+              d_build="mvn -B verify"
+              ;;
+            java-gradle)
+              d_build="./gradlew build"
+              ;;
+            dotnet)
+              d_install="dotnet restore"
+              d_build="dotnet build --no-restore -c Release"
+              d_test="dotnet test --no-build -c Release"
+              ;;
+            custom)
+              ;;
+            *)
+              echo "::error::Unknown language '$LANGUAGE'. Use node, python, java-maven, java-gradle, dotnet or custom."
+              exit 1
+              ;;
+          esac
+          {
+            echo "install=${IN_INSTALL:-$d_install}"
+            echo "lint=${IN_LINT:-$d_lint}"
+            echo "test=${IN_TEST:-$d_test}"
+            echo "build=${IN_BUILD:-$d_build}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install
+        if: steps.cmd.outputs.install != ''
+        env:
+          CMD: ${{ steps.cmd.outputs.install }}
+        run: eval "$CMD"
+
+      - name: Lint
+        if: steps.cmd.outputs.lint != ''
+        env:
+          CMD: ${{ steps.cmd.outputs.lint }}
+        run: eval "$CMD"
+
+      - name: Build
+        if: steps.cmd.outputs.build != ''
+        env:
+          CMD: ${{ steps.cmd.outputs.build }}
+        run: eval "$CMD"
+
+      - name: Test
+        if: steps.cmd.outputs.test != ''
+        env:
+          CMD: ${{ steps.cmd.outputs.test }}
+        run: eval "$CMD"

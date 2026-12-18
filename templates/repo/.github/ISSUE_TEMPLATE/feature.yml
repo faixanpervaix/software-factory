@@ -1,0 +1,50 @@
+name: Feature
+description: A feature from a PRD. The factory turns this into a spec, a plan and tasks.
+title: "[Feature]: "
+labels: ["feature", "needs-spec"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One Feature issue per PRD. Keep it short: link the source and state the outcome.
+        The spec, plan and tasks are produced from this issue and approved at Gate 1.
+  - type: input
+    id: prd-link
+    attributes:
+      label: PRD link
+      description: Jira ticket, Confluence page or GitHub issue this came from
+      placeholder: https://...
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Who has the problem, and why it matters
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired outcome
+      description: What is true once this ships
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Testable statements, one per line
+      placeholder: |
+        - Given ..., when ..., then ...
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints and dependencies
+      description: Deadlines, other teams, data or compliance rules, systems touched

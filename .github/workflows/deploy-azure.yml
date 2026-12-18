@@ -1,0 +1,77 @@
+# Reusable deploy workflow for Azure, using OIDC (no stored secrets).
+#
+# Set these as variables on each GitHub Environment (dev, staging, prod)
+# in the consuming repo. See docs/cloud-oidc.md.
+#   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+#
+#   jobs:
+#     deploy-dev:
+#       uses: faixanpervaix/software-factory/.github/workflows/deploy-azure.yml@main
+#       permissions:
+#         id-token: write
+#         contents: read
+#       with:
+#         environment: dev
+#         deploy-command: az webapp deploy --resource-group my-rg --name my-app --src-path app.zip
+name: deploy-azure (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "GitHub Environment to deploy to: dev | staging | prod"
+        type: string
+        required: true
+      deploy-command:
+        description: "Shell command that performs the deploy, run after Azure login"
+        type: string
+        required: true
+      artifact-name:
+        description: "Optional build artifact to download before deploying"
+        type: string
+        default: ""
+      working-directory:
+        description: "Directory to run the deploy command in"
+        type: string
+        default: "."
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ github.repository }}-${{ inputs.environment }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Download build artifact
+        if: inputs.artifact-name != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ inputs.working-directory }}
+
+      - name: Log in to Azure (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy
+        env:
+          CMD: ${{ inputs.deploy-command }}
+          DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+        run: eval "$CMD"

@@ -1,0 +1,32 @@
+# The factory's own CI: lint every workflow (reusable and template) and
+# check the JSON and shell files, so a broken change never reaches consuming repos.
+name: self-test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint workflows and scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: actionlint
+        run: |
+          docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:latest -color \
+            .github/workflows/*.yml templates/repo/.github/workflows/*.yml
+
+      - name: Validate JSON
+        run: |
+          find . -name '*.json' -not -path './.git/*' -print0 | xargs -0 -n1 jq empty
+
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
